@@ -1,0 +1,7 @@
+## Interface: 11200
+## Title: Tipot
+## Version: v0.1
+## Author: Tipoun
+## Notes: Display some pixels
+
+Tipot.lua
