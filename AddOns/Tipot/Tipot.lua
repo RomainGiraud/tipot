@@ -17,7 +17,7 @@ local function genFrame(name, x, parent)
 
     local xx = x * CELL_SIZE + (x * CELL_SPACING)
     local yy = 0 -- -y * CELL_SIZE
-    print('Generate Frame ' .. name .. ' at ' .. xx .. ' ' .. yy)
+    -- print('Generate Frame ' .. name .. ' at ' .. xx .. ' ' .. yy)
 
     f:SetPoint("TOPLEFT", xx, yy)
     f:SetBackdrop({
@@ -74,11 +74,15 @@ local p_posx = genFrame("pos_x", 5, main)
 local p_posy = genFrame("pos_y", 6, main)
 local p_continent = genFrame("continent", 7, main)
 local p_zone = genFrame("zone", 8, main)
+local p_area = genFrame("area", 9, main)
 
 function main:onUpdate()
     if not toggle then
         return
     end
+
+    -- https://wowwiki-archive.fandom.com/wiki/API_GetPlayerMapPosition
+    SetMapToCurrentZone()
 
     p_level:SetBackdropColor(int(UnitLevel(unitPlayer)))
     p_health:SetBackdropColor(int(UnitHealth(unitPlayer)))
@@ -87,13 +91,15 @@ function main:onUpdate()
     p_power_max:SetBackdropColor(int(UnitManaMax(unitPlayer)))
 
     local posX, posY = GetPlayerMapPosition(unitPlayer)
-    p_posx:SetBackdropColor(int(posX * 100))
-    p_posy:SetBackdropColor(int(posY * 100))
+    p_posx:SetBackdropColor(int(posX * 1000))
+    p_posy:SetBackdropColor(int(posY * 1000))
     -- print(format('[tipot] %s pos: %.2f, %.2f', name, posX * 100, posY * 100))
 
     p_continent:SetBackdropColor(int(GetCurrentMapContinent()))
     p_zone:SetBackdropColor(int(GetCurrentMapZone()))
+    p_area:SetBackdropColor(int(DB["areas"][GetMapInfo()] or 0))
 end
+
 main:SetScript("OnUpdate", main.onUpdate)
 
 SLASH_TipotCOMMAND1 = '/tipot'
