@@ -48,22 +48,21 @@ class Robot:
         self.data['map_path'] = map_path if map_path.exists() else None
 
     def step(self):
-        if self.get('target') is not None:
+        if self.get('target_position') is not None:
             self.move()
 
     def move(self):
         position = self.get('position')
-        target = self.get('target')
+        target = self.get('target_position')
         targetAngle = math.atan2(target[1] - position[1], target[0] - position[0])
         if targetAngle > 0:
             targetAngle -= 2 * math.pi # Normalize angle to [0, 2π]
         targetAngle = abs(targetAngle)  # Make angle positive
         targetAngle = targetAngle * 180 / math.pi  # Convert to degrees
 
-        def send_key(key):
-            print(f"Sending key: {key}")
+        def send_key(key, delay=0.005):
             win32api.PostMessage(self.window_handle, win32con.WM_KEYDOWN, key, 0)
-            time.sleep(0.005)
+            time.sleep(delay)
             win32api.PostMessage(self.window_handle, win32con.WM_KEYUP, key, 0)
 
         delta = self.get('facing') - targetAngle
@@ -71,9 +70,16 @@ class Robot:
             delta += 360
         elif delta >= 180:
             delta -= 360
-        print(f"Target angle: {targetAngle}, Facing angle: {self.get('facing')}, Delta: {delta}")
+        # print(f"Target angle: {targetAngle}, Facing angle: {self.get('facing')}, Delta: {delta}")
         if abs(delta) >= 4:
-            send_key(win32con.VK_RIGHT if delta > 0 else win32con.VK_LEFT)
+            delay = min(abs(delta) / 100, 0.5)  # Limit the delay to avoid too fast movement
+            send_key(win32con.VK_RIGHT if delta > 0 else win32con.VK_LEFT, delay)
+            return
+
+        distance = math.sqrt((target[0] - position[0]) ** 2 + (target[1] - position[1]) ** 2)
+        if distance > 0.5:
+            distance = min(distance, 10)  # Limit the distance to avoid too fast movement
+            send_key(win32con.VK_UP, distance / 2)
 
 class InfoWidget(QTableWidget):
     def __init__(self, parent=None):
@@ -107,7 +113,7 @@ class MapWidget(QWidget):
             self.setImage(image_path)
 
         self.position = robot.get('position')
-        robot.update({ 'target': self.target })
+        robot.update({ 'target_position': self.target })
         self.update()
 
     def setImage(self, image_path):
