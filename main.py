@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+import math
 
 from PySide6.QtWidgets import QApplication, QMainWindow, QStyle, QDockWidget, QWidget, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem
 from PySide6.QtCore import Qt, QSize, QTimer, QRect
@@ -19,7 +20,7 @@ csv_file = data_folder / 'WorldMapArea.csv'
 df_area = pd.read_csv(csv_file, sep=',', quotechar='"')
 
 def from_rgb(rgb):
-    return int((int(rgb[0]) << 16) + (int(rgb[1]) << 8) + int(rgb[2]))
+    return int((int(rgb[0]) << 16) + (int(rgb[1]) << 8) + int(rgb[2])) - 1
 
 class InfoWidget(QTableWidget):
     def __init__(self, parent=None):
@@ -43,7 +44,10 @@ class MapWidget(QWidget):
         super().__init__(parent)
         self.image_path = None
         self.image = None
+        self.image_width = 0
+        self.image_height = 0
         self.position = None
+        self.target = None
 
     def setImage(self, image_path):
         if self.image_path == image_path:
@@ -56,26 +60,48 @@ class MapWidget(QWidget):
         self.position = (x, y)
         self.update()
 
+    def mousePressEvent(self, event):
+        pos = event.position()
+        if pos.x() < 0 or pos.y() < 0:
+            self.target = None
+        elif pos.x() >= self.image_width or pos.y() >= self.image_height:
+            self.target = None
+        else:
+            self.target = (pos.x() * 100 / self.image_width, pos.y() * 100 / self.image_height)
+            angle = math.atan2(self.target[1] - self.position[1], self.target[0] - self.position[0])
+            if angle > 0:
+                angle -= 2 * math.pi # Normalize angle to [0, 2π]
+            angle = abs(angle)  # Make angle positive
+            print(f"Target position: {self.target}, angle: {angle * 180 / math.pi} degrees")
+        self.update()
+
     def paintEvent(self, event):
         if self.image is None:
             return
 
         painter = QPainter(self)
 
-        width = self.rect().width()
-        height = self.image.height() * width // self.image.width()
-        painter.drawPixmap(QRect(0, 0, width, height), self.image)
+        self.image_width = self.rect().width()
+        self.image_height = self.image.height() * self.image_width // self.image.width()
+        painter.drawPixmap(QRect(0, 0, self.image_width, self.image_height), self.image)
 
-        if self.position is None:
-            return
+        if self.position is not None:
+            pen = QPen()
+            pen.setWidth(4)
+            pen.setColor(Qt.blue)
+            painter.setPen(pen)
+            x = self.image_width * self.position[0] // 100
+            y = self.image_height * self.position[1] // 100
+            painter.drawPoint(x, y)
 
-        pen = QPen()
-        pen.setWidth(4)
-        pen.setColor(Qt.red)
-        painter.setPen(pen)
-        x = width * self.position[0] // 100
-        y = height * self.position[1] // 100
-        painter.drawPoint(x, y)
+        if self.target is not None:
+            pen = QPen()
+            pen.setWidth(4)
+            pen.setColor(Qt.red)
+            painter.setPen(pen)
+            x = self.image_width * self.target[0] // 100
+            y = self.image_height * self.target[1] // 100
+            painter.drawPoint(x, y)
 
 class Window(QMainWindow):
     def __init__(self):
@@ -84,7 +110,7 @@ class Window(QMainWindow):
 
         self.setWindowFlags(Qt.WindowType.WindowStaysOnTopHint)
         self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-        self.setGeometry(200, 200, 600, 400)
+        self.setGeometry(400, 400, 1200, 600)
         self.setWindowTitle("Pixeler")
 
         self.infoWidget = InfoWidget(self)
@@ -132,6 +158,9 @@ class Window(QMainWindow):
         x = get_value(5) / 10
         y = get_value(6) / 10
         self.infoWidget.updateInfo("position", f'{x} / {y}')
+        facing = get_value(10) / 1000
+        facing = (facing + math.pi / 2) % (2 * math.pi)
+        self.infoWidget.updateInfo("facing (degrees)", facing * 180 / math.pi)
         # updateInfo("continent", 7)
         # updateInfo("zone", 8)
         self.infoWidget.update()

@@ -5,6 +5,7 @@ local function print(text)
 end
 
 local function int(i)
+    i = i + 1 -- adjust for the background color
     return bit.band(bit.rshift(i, 16), 255) / 255, bit.band(bit.rshift(i, 8), 255) / 255, bit.band(i, 255) / 255, 1
 end
 
@@ -32,26 +33,21 @@ local function genFrame(name, x, parent)
     return f
 end
 
--- https://wowpedia.fandom.com/wiki/UI_Scale
--- local current = GetCurrentResolution()
--- local pmult = 1
--- if current then
---     local resolutions = { GetScreenResolutions() }
---     for i, entry in resolutions do
---         if i == current then
---             print(format('Current resolution: %s', entry))
--- 	        local _, _, width, height = string.find(entry, "(%d+)x(%d+)")
---             print('Resolution width: ' .. width .. ' height: ' .. height)
---             pmult = (768/height) / UIParent:GetScale()
---             break
---         end
---     end
--- end
--- print(format('mult: %s', pmult))
-
--- SetCVar("UIScale", 0.7111111111)
--- local scale = GetCVar("UIScale")
--- print(format('UI Scale: %s', scale))
+-- From pfQuest
+-- vanilla+tbc: do the best to detect the minimap arrow
+local minimaparrow = ({Minimap:GetChildren()})[9]
+for k, v in pairs({Minimap:GetChildren()}) do
+  if v:IsObjectType("Model") and not v:GetName() then
+    if string.find(strlower(v:GetModel()), "interface\\minimap\\minimaparrow") then
+      minimaparrow = v
+      break
+    end
+  end
+end
+-- vanilla+tbc: return the player facing based on the minimap arrow
+GetPlayerFacing = GetPlayerFacing or function()
+    return minimaparrow:GetFacing()
+end
 
 local main = genFrame("Tipot", 0)
 main:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -75,6 +71,7 @@ local p_posy = genFrame("pos_y", 6, main)
 local p_continent = genFrame("continent", 7, main)
 local p_zone = genFrame("zone", 8, main)
 local p_area = genFrame("area", 9, main)
+local p_facing = genFrame("facing", 10, main)
 
 function main:onUpdate()
     if not toggle then
@@ -98,6 +95,8 @@ function main:onUpdate()
     p_continent:SetBackdropColor(int(GetCurrentMapContinent()))
     p_zone:SetBackdropColor(int(GetCurrentMapZone()))
     p_area:SetBackdropColor(int(DB["areas"][GetMapInfo()] or 0))
+
+    p_facing:SetBackdropColor(int(GetPlayerFacing() * 1000))
 end
 
 main:SetScript("OnUpdate", main.onUpdate)
