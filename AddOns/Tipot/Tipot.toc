@@ -4,5 +4,7 @@
 ## Author: Tipoun
 ## Notes: Display some pixels
 
-DB.lua
+db.lua
+db_area.lua
+db_range.lua
 Tipot.lua

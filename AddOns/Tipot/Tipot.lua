@@ -50,12 +50,14 @@ GetPlayerFacing = GetPlayerFacing or function()
 end
 
 local main = genFrame("Tipot", 0)
+main.InCombat = false
 main:SetFrameStrata("FULLSCREEN_DIALOG")
 main:SetBackdropColor(0, 0, 0, 1)
 main:SetHeight(CELL_SIZE)
 main:SetWidth(CELL_SIZE * CELL_ROWS)
 
 local unitPlayer = "player"
+local unitTarget = "target"
 local posX, posY = GetPlayerMapPosition(unitPlayer)
 local name = UnitName(unitPlayer)
 local level = UnitLevel(unitPlayer)
@@ -72,6 +74,9 @@ local p_continent = genFrame("continent", 7, main)
 local p_zone = genFrame("zone", 8, main)
 local p_area = genFrame("area", 9, main)
 local p_facing = genFrame("facing", 10, main)
+local p_target_level = genFrame("target_level", 11, main)
+local p_in_combat = genFrame("in_combat", 12, main)
+local p_in_range = genFrame("in_range", 13, main)
 
 function main:onUpdate()
     if not toggle then
@@ -97,7 +102,28 @@ function main:onUpdate()
     p_area:SetBackdropColor(int(DB["areas"][GetMapInfo()] or 0))
 
     p_facing:SetBackdropColor(int(GetPlayerFacing() * 1000))
+
+    local targetLevel = UnitLevel(unitTarget)
+    if not targetLevel or targetLevel < 0 then
+        targetLevel = 99
+    end
+    p_target_level:SetBackdropColor(int(targetLevel))
+
+    p_in_combat:SetBackdropColor(int(main.InCombat and 1 or 0))
+    p_in_range:SetBackdropColor(int(GetRange()))
 end
+
+main:RegisterEvent("PLAYER_REGEN_DISABLED")
+main:RegisterEvent("PLAYER_REGEN_ENABLED")
+
+main:SetScript("OnEvent", function(eventArg)
+    if event == "PLAYER_REGEN_DISABLED" then
+        main.InCombat = true
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        main.InCombat = false
+    elseif event == "SPELLCAST_FAILED" then
+    end
+end)
 
 main:SetScript("OnUpdate", main.onUpdate)
 

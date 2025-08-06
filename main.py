@@ -47,9 +47,37 @@ class Robot:
         map_path = map_folder / f'{area_name}.png'
         self.data['map_path'] = map_path if map_path.exists() else None
 
+    def send_key(self, key, delay=0.005):
+        win32api.PostMessage(self.window_handle, win32con.WM_KEYDOWN, key, 0)
+        time.sleep(delay)
+        win32api.PostMessage(self.window_handle, win32con.WM_KEYUP, key, 0)
+
     def step(self):
+        # if self.get('in_combat'):
+        #     self.attack()
+        #     # print(f"{self.name} is in combat, skipping step.")
+        #     return
+
+        # self.send_key(win32con.VK_TAB, 0.01)
+
+        # healt_pc = self.get('health') / self.get('max_health')
+        # power_pc = self.get('power') / self.get('max_power')
+        # if healt_pc < 0.8 or power_pc < 0.6:
+        #     # wait
+        #     time.sleep(1)
+        #     return
+
+        # level_delta = self.get('target_level') - self.get('level')
+        # if level_delta <= 0 and abs(level_delta) < 5 and self.get('in_range') > 0:
+        #     self.attack()
+        #     return
+
         if self.get('target_position') is not None:
             self.move()
+
+    def attack(self):
+        print(f"Attacking target with level {self.get('target_level')}")
+        self.send_key(ord('1'), 0.001)
 
     def move(self):
         position = self.get('position')
@@ -60,26 +88,21 @@ class Robot:
         targetAngle = abs(targetAngle)  # Make angle positive
         targetAngle = targetAngle * 180 / math.pi  # Convert to degrees
 
-        def send_key(key, delay=0.005):
-            win32api.PostMessage(self.window_handle, win32con.WM_KEYDOWN, key, 0)
-            time.sleep(delay)
-            win32api.PostMessage(self.window_handle, win32con.WM_KEYUP, key, 0)
-
         delta = self.get('facing') - targetAngle
         if delta <= -180:
             delta += 360
         elif delta >= 180:
             delta -= 360
         # print(f"Target angle: {targetAngle}, Facing angle: {self.get('facing')}, Delta: {delta}")
-        if abs(delta) >= 4:
-            delay = min(abs(delta) / 100, 0.5)  # Limit the delay to avoid too fast movement
-            send_key(win32con.VK_RIGHT if delta > 0 else win32con.VK_LEFT, delay)
-            return
+        if abs(delta) >= 2:
+            # delay: 2s for a full tour
+            self.send_key(win32con.VK_RIGHT if delta > 0 else win32con.VK_LEFT, abs(delta) / 180)
+            # return
 
         distance = math.sqrt((target[0] - position[0]) ** 2 + (target[1] - position[1]) ** 2)
-        if distance > 0.5:
-            distance = min(distance, 10)  # Limit the distance to avoid too fast movement
-            send_key(win32con.VK_UP, distance / 2)
+        if distance > 0.2:
+            delay = min(distance, 1) # Limit the distance to avoid too fast movement
+            self.send_key(win32con.VK_UP, delay)
 
 class InfoWidget(QTableWidget):
     def __init__(self, parent=None):
@@ -87,6 +110,7 @@ class InfoWidget(QTableWidget):
         self.keys = [
             'level', 'health', 'max_health', 'power', 'max_power',
             'position', 'facing', 'area_id', 'area_name',
+            'target_level', 'in_combat',
         ]
 
     def updateData(self, robot: Robot):
@@ -191,7 +215,7 @@ class Window(QMainWindow):
         self.pixels = []
 
     def update(self):
-        img = ImageGrab.grab()
+        img = ImageGrab.grab(bbox=(0, 0, 100 * (CELL_SIZE + CELL_SPACING + CELL_OFFSET), 5))
         self.image = np.array(img)
 
         # compute pixels' positions
@@ -228,6 +252,9 @@ class Window(QMainWindow):
             'continent': get_value(7),
             'zone': get_value(8),
             'area_id': get_value(9),
+            'target_level': get_value(11),
+            'in_combat': bool(get_value(12)),
+            'in_range': get_value(13),
         })
 
         self.infoWidget.updateData(self.robot)
