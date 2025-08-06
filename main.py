@@ -2,8 +2,11 @@ import sys
 from pathlib import Path
 import math
 import time
+from queue import PriorityQueue
+import queue
+from threading import Thread, Event
 
-from PySide6.QtWidgets import QApplication, QMainWindow, QStyle, QDockWidget, QWidget, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem
+from PySide6.QtWidgets import QApplication, QMainWindow, QStyle, QDockWidget, QWidget, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem, QTextEdit
 from PySide6.QtCore import Qt, QSize, QTimer, QRect
 from PySide6.QtGui import QPixmap, QPainter, QPen
 
@@ -24,14 +27,98 @@ df_area = pd.read_csv(csv_file, sep=',', quotechar='"')
 def from_rgb(rgb):
     return int((int(rgb[0]) << 16) + (int(rgb[1]) << 8) + int(rgb[2])) - 1
 
+class Commander:
+    def __init__(self):
+        self.commands = PriorityQueue()
+        self.window_handle = win32gui.FindWindow(None, "World of Warcraft")
+        self.is_stopped = False
+        self.sleeper = Event()
+
+    def run(self):
+        self.is_stopped = False
+        current_tasks = []
+        while not self.is_stopped:
+            to_delete = []
+            while True:
+                try:
+                    priority, command, key, delay = self.commands.get(block=False)
+                except queue.Empty as e:
+                    break
+
+                if command == 'QUIT':
+                    self.is_stopped = True
+                    break
+
+                ignore = False
+                for index, task in enumerate(current_tasks):
+                    if task['cmd'] == command:
+                        if command == 'ROTATE' or command == 'MOVE':
+                            ignore = True
+                            continue
+                        to_delete.append(index)
+                        break
+
+                    if priority > task['priority']:
+                        to_delete.append(index)
+                        break
+
+                if ignore:
+                    break
+
+                if key is not None:
+                    win32api.PostMessage(self.window_handle, win32con.WM_KEYDOWN, key, 0)
+
+                if delay is None:
+                    if key is not None:
+                        win32api.PostMessage(self.window_handle, win32con.WM_KEYUP, key, 0)
+                else:
+                    current_tasks.append({
+                        'cmd': command,
+                        'key': key,
+                        'delay': delay,
+                        'priority': priority,
+                        'start_time': time.monotonic(),
+                    })
+
+                break # run only once
+
+            current_time = time.monotonic()
+            for index, task in enumerate(current_tasks):
+                if current_time - task['start_time'] > task['delay']:
+                    to_delete.append(index)
+                    break
+
+            for i in reversed(to_delete):
+                task = current_tasks[i]
+                key = task['key']
+                if key is not None:
+                    win32api.PostMessage(self.window_handle, win32con.WM_KEYUP, key, 0)
+                current_tasks.pop(i)
+
+        # cleaning
+        for task in current_tasks:
+            win32api.PostMessage(self.window_handle, win32con.WM_KEYUP, task['key'], 0)
+
 class Robot:
     def __init__(self, name):
         self.name = name
         self.data = {}
-        self.window_handle = win32gui.FindWindow(None, "World of Warcraft")
+        self.commander = Commander()
+        self.thread = Thread(target=self.commander.run)
+        self.thread.start()
+        self.logs = []
+        self.lastJump = 0
+
+    def close(self):
+        self.sendCmd('QUIT', priority=0)
+        self.thread.join()
 
     def get(self, key, default=None):
         return self.data.get(key, default)
+
+    def sendCmd(self, cmd, key=None, delay=None, priority=99):
+        self.commander.commands.put((priority, cmd, key, delay))
+        self.logs.insert(0, f"{cmd}")
 
     def update(self, data):
         self.data.update(data)
@@ -47,37 +134,30 @@ class Robot:
         map_path = map_folder / f'{area_name}.png'
         self.data['map_path'] = map_path if map_path.exists() else None
 
-    def send_key(self, key, delay=0.005):
-        win32api.PostMessage(self.window_handle, win32con.WM_KEYDOWN, key, 0)
-        time.sleep(delay)
-        win32api.PostMessage(self.window_handle, win32con.WM_KEYUP, key, 0)
-
     def step(self):
-        # if self.get('in_combat'):
-        #     self.attack()
-        #     # print(f"{self.name} is in combat, skipping step.")
-        #     return
+        if self.get('channeling'):
+            return
 
-        # self.send_key(win32con.VK_TAB, 0.01)
+        if self.get('in_combat'):
+            self.sendCmd('ATTACK', ord('1'), priority=2)
+            return
 
-        # healt_pc = self.get('health') / self.get('max_health')
-        # power_pc = self.get('power') / self.get('max_power')
-        # if healt_pc < 0.8 or power_pc < 0.6:
-        #     # wait
-        #     time.sleep(1)
-        #     return
+        healt_pc = self.get('health') / self.get('max_health')
+        power_pc = self.get('power') / self.get('max_power')
+        if healt_pc < 0.8 or power_pc < 0.6:
+            self.sendCmd('WAIT', priority=1)
+            return
 
-        # level_delta = self.get('target_level') - self.get('level')
-        # if level_delta <= 0 and abs(level_delta) < 5 and self.get('in_range') > 0:
-        #     self.attack()
-        #     return
+        level_delta = self.get('target_level') - self.get('level')
+        target_valid = self.get('target_level') != 0 and level_delta <= 0 and abs(level_delta) < 5 and self.get('in_range') > 0
+        if target_valid:
+            self.sendCmd('ATTACK', ord('1'), priority=2)
+            return
 
         if self.get('target_position') is not None:
             self.move()
 
-    def attack(self):
-        print(f"Attacking target with level {self.get('target_level')}")
-        self.send_key(ord('1'), 0.001)
+        self.sendCmd('TARGET', win32con.VK_TAB)
 
     def move(self):
         position = self.get('position')
@@ -96,13 +176,19 @@ class Robot:
         # print(f"Target angle: {targetAngle}, Facing angle: {self.get('facing')}, Delta: {delta}")
         if abs(delta) >= 2:
             # delay: 2s for a full tour
-            self.send_key(win32con.VK_RIGHT if delta > 0 else win32con.VK_LEFT, abs(delta) / 180)
+            direction = win32con.VK_RIGHT if delta > 0 else win32con.VK_LEFT
+            delay = abs(delta) / 180
+            self.sendCmd('ROTATE', key=direction, delay=delay)
             # return
 
         distance = math.sqrt((target[0] - position[0]) ** 2 + (target[1] - position[1]) ** 2)
         if distance > 0.2:
-            delay = min(distance, 1) # Limit the distance to avoid too fast movement
-            self.send_key(win32con.VK_UP, delay)
+            delay = min(distance, 3) # Limit the distance to avoid too fast movement
+            self.sendCmd('MOVE', key=win32con.VK_UP, delay=delay)
+            current = time.monotonic()
+            if current - self.lastJump > 3:
+                self.sendCmd('MOVE', key=win32con.VK_SPACE)
+                self.lastJump = current
 
 class InfoWidget(QTableWidget):
     def __init__(self, parent=None):
@@ -110,7 +196,7 @@ class InfoWidget(QTableWidget):
         self.keys = [
             'level', 'health', 'max_health', 'power', 'max_power',
             'position', 'facing', 'area_id', 'area_name',
-            'target_level', 'in_combat',
+            'target_level', 'in_combat', 'channeling',
         ]
 
     def updateData(self, robot: Robot):
@@ -120,6 +206,18 @@ class InfoWidget(QTableWidget):
         for row, name in enumerate(self.keys):
             self.setItem(row, 0, QTableWidgetItem(str(name)))
             self.setItem(row, 1, QTableWidgetItem(str(robot.get(name, 'N/A'))))
+
+class LogWidget(QTextEdit):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setReadOnly(True)
+
+    def updateData(self, robot: Robot):
+        text = ""
+        for log in robot.logs:
+            text += log
+            text += '\n'
+        self.setText(text)
 
 class MapWidget(QWidget):
     def __init__(self, parent=None):
@@ -198,10 +296,17 @@ class Window(QMainWindow):
 
         self.infoWidget = InfoWidget(self)
         self.infoWidget.setMinimumWidth(300)
-
-        dockWidget = QDockWidget(self.tr("Dock Widget"), self)
+        dockWidget = QDockWidget(self.tr("Info"), self)
         dockWidget.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
         dockWidget.setWidget(self.infoWidget)
+        dockWidget.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
+        self.addDockWidget(Qt.LeftDockWidgetArea, dockWidget)
+
+        self.logWidget = LogWidget(self)
+        self.logWidget.setMinimumWidth(300)
+        dockWidget = QDockWidget(self.tr("Log"), self)
+        dockWidget.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
+        dockWidget.setWidget(self.logWidget)
         dockWidget.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
         self.addDockWidget(Qt.LeftDockWidgetArea, dockWidget)
 
@@ -213,6 +318,10 @@ class Window(QMainWindow):
         self.timer.start(500)
 
         self.pixels = []
+
+    def closeEvent(self, event):
+        self.robot.close()
+        event.accept()
 
     def update(self):
         img = ImageGrab.grab(bbox=(0, 0, 100 * (CELL_SIZE + CELL_SPACING + CELL_OFFSET), 5))
@@ -255,14 +364,13 @@ class Window(QMainWindow):
             'target_level': get_value(11),
             'in_combat': bool(get_value(12)),
             'in_range': get_value(13),
+            'channeling': get_value(14),
         })
 
         self.infoWidget.updateData(self.robot)
+        self.logWidget.updateData(self.robot)
         self.mapWidget.updateData(self.robot)
         self.robot.step()
-
-    def mousePressEvent(self, event):
-        QApplication.instance().quit()
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)

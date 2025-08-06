@@ -51,6 +51,7 @@ end
 
 local main = genFrame("Tipot", 0)
 main.InCombat = false
+main.Channeling = false
 main:SetFrameStrata("FULLSCREEN_DIALOG")
 main:SetBackdropColor(0, 0, 0, 1)
 main:SetHeight(CELL_SIZE)
@@ -77,6 +78,7 @@ local p_facing = genFrame("facing", 10, main)
 local p_target_level = genFrame("target_level", 11, main)
 local p_in_combat = genFrame("in_combat", 12, main)
 local p_in_range = genFrame("in_range", 13, main)
+local p_channeling = genFrame("channeling", 14, main)
 
 function main:onUpdate()
     if not toggle then
@@ -111,17 +113,25 @@ function main:onUpdate()
 
     p_in_combat:SetBackdropColor(int(main.InCombat and 1 or 0))
     p_in_range:SetBackdropColor(int(GetRange()))
+    p_channeling:SetBackdropColor(int(main.Channeling and 1 or 0))
 end
 
 main:RegisterEvent("PLAYER_REGEN_DISABLED")
 main:RegisterEvent("PLAYER_REGEN_ENABLED")
+main:RegisterEvent("SPELLCAST_START")
+main:RegisterEvent("SPELLCAST_INTERRUPTED")
+main:RegisterEvent("SPELLCAST_FAILED")
+main:RegisterEvent("SPELLCAST_STOP")
 
 main:SetScript("OnEvent", function(eventArg)
     if event == "PLAYER_REGEN_DISABLED" then
         main.InCombat = true
     elseif event == "PLAYER_REGEN_ENABLED" then
         main.InCombat = false
-    elseif event == "SPELLCAST_FAILED" then
+    elseif event == "SPELLCAST_START" then
+        main.Channeling = true
+    elseif event == "SPELLCAST_INTERRUPTED" or event == "SPELLCAST_FAILED" or event == "SPELLCAST_STOP" then
+        main.Channeling = false
     end
 end)
 
