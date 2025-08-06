@@ -16,5 +16,6 @@ for index, row in df_area.iterrows():
     tmp += f'["{area_name}"] = {area_id},'
 tmp += "}"
 
-with open(addon_folder / 'db_area.lua', 'w') as f:
-    f.write(tmp + '\n')
+with open(addon_folder / 'db_area.lua', 'w', newline='\n') as f:
+    f.write(tmp)
+    f.write('\n')
